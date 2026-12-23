@@ -31,26 +31,32 @@ function readLocalJson(key, fallback) {
   }
 }
 
-function getHomeCoordsFromStorage() {
-  const direct = readLocalJson(STORAGE_KEYS.HOME_COORDS, null);
-  if (
-    direct &&
-    typeof direct.lat === "number" &&
-    typeof direct.lng === "number"
-  ) {
-    return direct;
+// Terima format [lat, lng] maupun { lat, lng }, selalu kembalikan [lat, lng]
+function normalizeHomeCoords(val) {
+  if (Array.isArray(val) && val.length >= 2) {
+    const lat = Number(val[0]);
+    const lng = Number(val[1]);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) return [lat, lng];
   }
+  if (val && typeof val === "object") {
+    const lat = Number(val.lat);
+    const lng = Number(val.lng);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) return [lat, lng];
+  }
+  return null;
+}
+
+function getHomeCoordsFromStorage() {
+  const direct = normalizeHomeCoords(
+    readLocalJson(STORAGE_KEYS.HOME_COORDS, null)
+  );
+  if (direct) return direct;
+
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
     if (!k || !k.toLowerCase().includes("home")) continue;
-    const parsed = readLocalJson(k, null);
-    if (
-      parsed &&
-      typeof parsed.lat === "number" &&
-      typeof parsed.lng === "number"
-    ) {
-      return parsed;
-    }
+    const parsed = normalizeHomeCoords(readLocalJson(k, null));
+    if (parsed) return parsed;
   }
   return null;
 }
@@ -71,6 +77,8 @@ export default function App() {
   const [sessions, setSessions] = useState(() =>
     readLocalJson(STORAGE_KEYS.SESSIONS, initialSessions)
   );
+
+  const [homeCoords, setHomeCoords] = useState(() => getHomeCoordsFromStorage());
 
   const [syncStatus, setSyncStatus] = useState(() =>
     isSheetsSyncEnabled() ? "idle" : "local-only"
@@ -133,14 +141,24 @@ export default function App() {
     }
   }, [sessions]);
 
+  useEffect(() => {
+    if (!homeCoords) return;
+    try {
+      localStorage.setItem(STORAGE_KEYS.HOME_COORDS, JSON.stringify(homeCoords));
+    } catch {
+      // abaikan error kuota storage
+    }
+  }, [homeCoords]);
+
   const flushPush = useCallback(async () => {
     if (!isSheetsSyncEnabled() || !sessionToken || isPushingRef.current) return;
     isPushingRef.current = true;
     setSyncStatus("syncing");
 
     try {
+      const latestHomeCoords = getHomeCoordsFromStorage() || homeCoords;
       const snapshot = {
-        homeCoords: getHomeCoordsFromStorage(),
+        homeCoords: latestHomeCoords,
         pigeons,
         sessions,
       };
@@ -158,7 +176,7 @@ export default function App() {
     } finally {
       isPushingRef.current = false;
     }
-  }, [pigeons, sessions, sessionToken, handleUnauthorized]);
+  }, [homeCoords, pigeons, sessions, sessionToken, handleUnauthorized]);
 
   const pullSnapshot = useCallback(async () => {
     if (!isSheetsSyncEnabled()) {
@@ -175,15 +193,17 @@ export default function App() {
           Array.isArray(remote.pigeons) && remote.pigeons.length > 0;
         const hasRemoteSessions =
           Array.isArray(remote.sessions) && remote.sessions.length > 0;
+        const remoteCoords = normalizeHomeCoords(remote.homeCoords);
 
-        if (hasRemotePigeons || hasRemoteSessions) {
+        if (hasRemotePigeons || hasRemoteSessions || remoteCoords) {
           if (Array.isArray(remote.pigeons)) setPigeons(remote.pigeons);
           if (Array.isArray(remote.sessions)) setSessions(remote.sessions);
-          if (remote.homeCoords) {
+          if (remoteCoords) {
+            setHomeCoords(remoteCoords);
             try {
               localStorage.setItem(
                 STORAGE_KEYS.HOME_COORDS,
-                JSON.stringify(remote.homeCoords)
+                JSON.stringify(remoteCoords)
               );
             } catch {
               // abaikan error storage
@@ -239,7 +259,7 @@ export default function App() {
     return () => {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     };
-  }, [pigeons, sessions, sessionToken, flushPush]);
+  }, [homeCoords, pigeons, sessions, sessionToken, flushPush]);
 
   useEffect(() => {
     const handleOnline = () => {
