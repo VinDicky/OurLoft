@@ -98,8 +98,10 @@ export default function App() {
       const res = await loginWithCredentials(username, password);
       setSessionToken(res.token);
       hydratedFromCloudRef.current = false;
+      return true;
     } catch (err) {
       setAuthError(err?.message || "Username atau password salah.");
+      return false;
     } finally {
       setAuthLoading(false);
     }
