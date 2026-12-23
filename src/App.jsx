@@ -29,15 +29,22 @@ function readLocalJson(key, fallback) {
 
 function getHomeCoordsFromStorage() {
   const direct = readLocalJson(STORAGE_KEYS.HOME_COORDS, null);
-  if (direct && typeof direct.lat === "number" && typeof direct.lng === "number") {
+  if (
+    direct &&
+    typeof direct.lat === "number" &&
+    typeof direct.lng === "number"
+  ) {
     return direct;
   }
-  // Fallback kalau FlightLogPage menyimpan koordinat kandang di key terpisah
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
     if (!k || !k.toLowerCase().includes("home")) continue;
     const parsed = readLocalJson(k, null);
-    if (parsed && typeof parsed.lat === "number" && typeof parsed.lng === "number") {
+    if (
+      parsed &&
+      typeof parsed.lat === "number" &&
+      typeof parsed.lng === "number"
+    ) {
       return parsed;
     }
   }
@@ -65,7 +72,6 @@ export default function App() {
   const pendingPushRef = useRef(false);
   const isPushingRef = useRef(false);
 
-  // Simpan ke localStorage setiap kali state berubah
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEYS.PIGEONS, JSON.stringify(pigeons));
@@ -136,7 +142,6 @@ export default function App() {
           setLastSyncedAt(remote.updatedAt || new Date().toISOString());
           setSyncStatus("synced");
         } else {
-          // Migrasi otomatis 1x: jika Sheets masih kosong, upload data lokal saat ini
           await pushToSheets({
             homeCoords: getHomeCoordsFromStorage(),
             pigeons: readLocalJson(STORAGE_KEYS.PIGEONS, initialPigeons),
@@ -153,12 +158,10 @@ export default function App() {
     }
   }, []);
 
-  // Load awal dari Google Sheets
   useEffect(() => {
     pullSnapshot();
   }, [pullSnapshot]);
 
-  // Auto-sync (debounce 1.2 detik) setiap kali ada perubahan setelah hydrasi awal
   useEffect(() => {
     if (!isSheetsSyncEnabled() || !hydratedFromCloudRef.current) return;
 
@@ -174,7 +177,6 @@ export default function App() {
     };
   }, [pigeons, sessions, flushPush]);
 
-  // Retry otomatis saat koneksi internet kembali
   useEffect(() => {
     const handleOnline = () => {
       if (pendingPushRef.current) {
@@ -248,19 +250,6 @@ export default function App() {
     <div className="app-container">
       <Navbar activePage={activePage} setActivePage={setActivePage} />
 
-      <div className="sync-bar" title={lastSyncedAt || ""}>
-        <span>Sheets: {syncStatus}</span>
-        {isSheetsSyncEnabled() && (
-          <button
-            type="button"
-            onClick={flushPush}
-            disabled={syncStatus === "syncing"}
-          >
-            {syncStatus === "syncing" ? "Menyimpan..." : "Sync Ulang"}
-          </button>
-        )}
-      </div>
-
       <main className="main-content">
         {activePage === "dashboard" && (
           <DashboardPage
@@ -291,6 +280,57 @@ export default function App() {
           />
         )}
       </main>
+
+      {isSheetsSyncEnabled() && (
+        <div
+          className={`sync-pill sync-pill--${syncStatus}`}
+          role="status"
+          aria-live="polite"
+          title={lastSyncedAt ? `Terakhir sync: ${lastSyncedAt}` : undefined}
+        >
+          <span className="sync-pill__dot" aria-hidden="true" />
+          <span className="sync-pill__label">
+            {syncStatus === "syncing" && "Menyinkronkan"}
+            {syncStatus === "synced" && "Sheets Synced"}
+            {syncStatus === "offline" && "Offline Cache"}
+            {syncStatus === "error" && "Sync Gagal"}
+            {syncStatus === "idle" && "Siap Sync"}
+          </span>
+          {lastSyncedAt && (
+            <span className="sync-pill__time">
+              {new Date(lastSyncedAt).toLocaleTimeString("id-ID", {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </span>
+          )}
+          <button
+            type="button"
+            className="sync-pill__btn"
+            onClick={flushPush}
+            disabled={syncStatus === "syncing"}
+            title="Sinkronkan ulang ke Google Sheets"
+            aria-label="Sinkronkan ulang ke Google Sheets"
+          >
+            <svg
+              className={syncStatus === "syncing" ? "is-spinning" : ""}
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+              <path d="M16 16h5v5" />
+            </svg>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

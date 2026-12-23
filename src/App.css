@@ -1070,3 +1070,130 @@ body {
   line-height: 1;
   cursor: pointer;
 }
+
+.sync-pill {
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px 7px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 10px 28px rgba(2, 6, 23, 0.35);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.sync-pill__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #94a3b8;
+  flex-shrink: 0;
+}
+
+.sync-pill--synced {
+  border-color: rgba(52, 211, 153, 0.35);
+}
+.sync-pill--synced .sync-pill__dot {
+  background: #34d399;
+  box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.16);
+}
+
+.sync-pill--syncing {
+  border-color: rgba(56, 189, 248, 0.45);
+}
+.sync-pill--syncing .sync-pill__dot {
+  background: #38bdf8;
+  animation: sync-pulse 1.1s ease-in-out infinite;
+}
+
+.sync-pill--offline {
+  border-color: rgba(251, 191, 36, 0.4);
+}
+.sync-pill--offline .sync-pill__dot {
+  background: #fbbf24;
+}
+
+.sync-pill--error {
+  border-color: rgba(248, 113, 113, 0.45);
+}
+.sync-pill--error .sync-pill__dot {
+  background: #f87171;
+}
+
+.sync-pill__time {
+  color: #94a3b8;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sync-pill__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.18s ease;
+}
+
+.sync-pill__btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.sync-pill__btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.sync-pill__btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.is-spinning {
+  animation: sync-spin 0.9s linear infinite;
+}
+
+@keyframes sync-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sync-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+@media (max-width: 640px) {
+  .sync-pill {
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    padding: 6px 8px 6px 10px;
+    gap: 6px;
+  }
+
+  .sync-pill__time {
+    display: none;
+  }
+}
