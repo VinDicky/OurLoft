@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
 import Navbar from "./components/Navbar";
+import LoginPage from "./components/LoginPage";
 import DashboardPage from "./components/DashboardPage";
 import ColonyPage from "./components/ColonyPage";
 import PedigreePage from "./components/PedigreePage";
@@ -8,6 +9,9 @@ import FlightLogPage from "./components/FlightLogPage";
 import { pigeons as initialPigeons, initialSessions } from "./data/pigeons";
 import {
   isSheetsSyncEnabled,
+  getStoredSessionToken,
+  setStoredSessionToken,
+  loginWithCredentials,
   fetchFromSheets,
   pushToSheets,
 } from "./lib/sheetsSync";
@@ -54,6 +58,12 @@ function getHomeCoordsFromStorage() {
 export default function App() {
   const [activePage, setActivePage] = useState("dashboard");
 
+  const [sessionToken, setSessionToken] = useState(() =>
+    getStoredSessionToken()
+  );
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState("");
+
   const [pigeons, setPigeons] = useState(() =>
     readLocalJson(STORAGE_KEYS.PIGEONS, initialPigeons)
   );
@@ -72,6 +82,39 @@ export default function App() {
   const pendingPushRef = useRef(false);
   const isPushingRef = useRef(false);
 
+  const handleUnauthorized = useCallback(() => {
+    setStoredSessionToken("");
+    setSessionToken("");
+    hydratedFromCloudRef.current = false;
+    pendingPushRef.current = false;
+    setSyncStatus("idle");
+    setAuthError("Sesi berakhir atau tidak valid. Silakan login kembali.");
+  }, []);
+
+  const handleLogin = useCallback(async (username, password) => {
+    setAuthLoading(true);
+    setAuthError("");
+    try {
+      const res = await loginWithCredentials(username, password);
+      setSessionToken(res.token);
+      hydratedFromCloudRef.current = false;
+    } catch (err) {
+      setAuthError(err?.message || "Username atau password salah.");
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    setStoredSessionToken("");
+    setSessionToken("");
+    hydratedFromCloudRef.current = false;
+    pendingPushRef.current = false;
+    setSyncStatus("idle");
+    setAuthError("");
+  }, []);
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEYS.PIGEONS, JSON.stringify(pigeons));
@@ -89,7 +132,7 @@ export default function App() {
   }, [sessions]);
 
   const flushPush = useCallback(async () => {
-    if (!isSheetsSyncEnabled() || isPushingRef.current) return;
+    if (!isSheetsSyncEnabled() || !sessionToken || isPushingRef.current) return;
     isPushingRef.current = true;
     setSyncStatus("syncing");
 
@@ -99,27 +142,32 @@ export default function App() {
         pigeons,
         sessions,
       };
-      const result = await pushToSheets(snapshot);
+      const result = await pushToSheets(snapshot, sessionToken);
       pendingPushRef.current = false;
       setLastSyncedAt((result && result.updatedAt) || new Date().toISOString());
       setSyncStatus("synced");
-    } catch {
+    } catch (err) {
+      if (err?.message === "UNAUTHORIZED") {
+        handleUnauthorized();
+        return;
+      }
       pendingPushRef.current = true;
       setSyncStatus(navigator.onLine ? "error" : "offline");
     } finally {
       isPushingRef.current = false;
     }
-  }, [pigeons, sessions]);
+  }, [pigeons, sessions, sessionToken, handleUnauthorized]);
 
   const pullSnapshot = useCallback(async () => {
     if (!isSheetsSyncEnabled()) {
       hydratedFromCloudRef.current = true;
       return;
     }
+    if (!sessionToken) return;
 
     setSyncStatus("syncing");
     try {
-      const remote = await fetchFromSheets();
+      const remote = await fetchFromSheets(sessionToken);
       if (remote) {
         const hasRemotePigeons =
           Array.isArray(remote.pigeons) && remote.pigeons.length > 0;
@@ -142,28 +190,42 @@ export default function App() {
           setLastSyncedAt(remote.updatedAt || new Date().toISOString());
           setSyncStatus("synced");
         } else {
-          await pushToSheets({
-            homeCoords: getHomeCoordsFromStorage(),
-            pigeons: readLocalJson(STORAGE_KEYS.PIGEONS, initialPigeons),
-            sessions: readLocalJson(STORAGE_KEYS.SESSIONS, initialSessions),
-          });
+          await pushToSheets(
+            {
+              homeCoords: getHomeCoordsFromStorage(),
+              pigeons: readLocalJson(STORAGE_KEYS.PIGEONS, initialPigeons),
+              sessions: readLocalJson(STORAGE_KEYS.SESSIONS, initialSessions),
+            },
+            sessionToken
+          );
           setLastSyncedAt(new Date().toISOString());
           setSyncStatus("synced");
         }
       }
-    } catch {
+    } catch (err) {
+      if (err?.message === "UNAUTHORIZED") {
+        handleUnauthorized();
+        return;
+      }
       setSyncStatus(navigator.onLine ? "error" : "offline");
     } finally {
       hydratedFromCloudRef.current = true;
     }
-  }, []);
+  }, [sessionToken, handleUnauthorized]);
 
   useEffect(() => {
+    if (isSheetsSyncEnabled() && !sessionToken) return;
     pullSnapshot();
-  }, [pullSnapshot]);
+  }, [pullSnapshot, sessionToken]);
 
   useEffect(() => {
-    if (!isSheetsSyncEnabled() || !hydratedFromCloudRef.current) return;
+    if (
+      !isSheetsSyncEnabled() ||
+      !sessionToken ||
+      !hydratedFromCloudRef.current
+    ) {
+      return;
+    }
 
     pendingPushRef.current = true;
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
@@ -175,10 +237,11 @@ export default function App() {
     return () => {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     };
-  }, [pigeons, sessions, flushPush]);
+  }, [pigeons, sessions, sessionToken, flushPush]);
 
   useEffect(() => {
     const handleOnline = () => {
+      if (!sessionToken) return;
       if (pendingPushRef.current) {
         flushPush();
       } else {
@@ -187,7 +250,17 @@ export default function App() {
     };
     window.addEventListener("online", handleOnline);
     return () => window.removeEventListener("online", handleOnline);
-  }, [flushPush, pullSnapshot]);
+  }, [flushPush, pullSnapshot, sessionToken]);
+
+  if (isSheetsSyncEnabled() && !sessionToken) {
+    return (
+      <LoginPage
+        onLogin={handleLogin}
+        loading={authLoading}
+        errorMessage={authError}
+      />
+    );
+  }
 
   const allLogs = sessions.flatMap((s) => s.logs || []);
 
@@ -328,6 +401,15 @@ export default function App() {
               <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
               <path d="M16 16h5v5" />
             </svg>
+          </button>
+          <button
+            type="button"
+            className="sync-pill__btn"
+            onClick={handleLogout}
+            title="Keluar dari sesi loft"
+            aria-label="Keluar dari sesi loft"
+          >
+            Logout
           </button>
         </div>
       )}

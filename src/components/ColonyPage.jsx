@@ -1,5 +1,14 @@
 import React, { useState } from "react";
 
+const STATUS_OPTIONS = ["Siap Rilis", "Latihan", "Pensiun"];
+const FILTER_OPTIONS = ["Semua", "Siap Rilis", "Latihan", "Pensiun"];
+
+function getBadgeClass(status) {
+  if (status === "Siap Rilis") return "badge ready";
+  if (status === "Pensiun") return "badge retired";
+  return "badge training";
+}
+
 export default function ColonyPage({
   pigeons,
   sessions = [],
@@ -88,7 +97,9 @@ export default function ColonyPage({
     setRing(bird.ring === "-" ? "" : bird.ring || "");
     setGender(bird.gender || "Jantan");
     setBloodline(bird.bloodline === "-" ? "" : bird.bloodline || "");
-    setStatus(bird.status || "Siap Rilis");
+    setStatus(
+      STATUS_OPTIONS.includes(bird.status) ? bird.status : "Siap Rilis"
+    );
     setMate(bird.mate || "-");
     setSireId(bird.sireId ? String(bird.sireId) : "");
     setDamId(bird.damId ? String(bird.damId) : "");
@@ -162,7 +173,7 @@ export default function ColonyPage({
           >
             {showForm ? "Tutup Form" : "+ Tambah Merpati"}
           </button>
-          {["Semua", "Siap Rilis", "Latihan"].map((st) => (
+          {FILTER_OPTIONS.map((st) => (
             <button
               key={st}
               className={filter === st ? "filter-btn active" : "filter-btn"}
@@ -216,8 +227,11 @@ export default function ColonyPage({
             ))}
           </select>
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="Siap Rilis">Siap Rilis</option>
-            <option value="Latihan">Latihan</option>
+            {STATUS_OPTIONS.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
           </select>
           <input
             type="text"
@@ -251,17 +265,12 @@ export default function ColonyPage({
       <div className="card-grid">
         {filteredPigeons.map((bird) => {
           const flightCount = getBirdFlights(bird).length;
+          const birdStatus = bird.status || "Siap Rilis";
           return (
             <div key={bird.id} className="bird-card">
               <div className="bird-card-header">
                 <h3>{bird.name}</h3>
-                <span
-                  className={`badge ${
-                    bird.status === "Siap Rilis" ? "ready" : "training"
-                  }`}
-                >
-                  {bird.status}
-                </span>
+                <span className={getBadgeClass(birdStatus)}>{birdStatus}</span>
               </div>
               <p className="ring-id">Ring: {bird.ring}</p>
               <p>
@@ -324,7 +333,8 @@ export default function ColonyPage({
                 <h3>🕊️ Detail & Riwayat: {detailBird.name}</h3>
                 <small className="note">
                   Ring: {detailBird.ring} • {detailBird.gender} •{" "}
-                  {detailBird.bloodline}
+                  {detailBird.bloodline} • Status:{" "}
+                  {detailBird.status || "Siap Rilis"}
                 </small>
               </div>
               <button

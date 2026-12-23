@@ -1,65 +1,54 @@
-import { useState } from "react";
+import React, { useState } from "react";
 
-export default function LoginPage({ onLogin, notice }) {
-  const [email, setEmail] = useState("");
+export default function LoginPage({ onLogin, loading, errorMessage }) {
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [localError, setLocalError] = useState("");
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!email.trim() || password.length < 4) {
-      setError("Masukkan email valid dan password minimal 4 karakter.");
+    if (!username.trim() || !password) {
+      setLocalError("Isi username dan password terlebih dahulu.");
       return;
     }
-
-    const cleanEmail = email.trim().toLowerCase();
-    const isAdmin = cleanEmail === "admin@tiketku.com";
-    const nameFromEmail = cleanEmail.split("@")[0];
-
-    onLogin({
-      email: cleanEmail,
-      name: isAdmin ? "Admin" : nameFromEmail,
-      role: isAdmin ? "admin" : "user",
-    });
+    setLocalError("");
+    await onLogin(username.trim(), password);
   };
 
   return (
-    <section className="auth-wrap">
-      <form className="card auth-card" onSubmit={handleSubmit}>
-        <h2>Masuk ke Akun</h2>
-        <p className="muted">
-          Simulasi login lokal—data tersimpan di browser untuk latihan React.
+    <div className="login-screen">
+      <form className="login-card" onSubmit={handleSubmit}>
+        <h2>OurLoft Login</h2>
+        <p className="note">
+          Masuk dengan akun loft untuk mengakses data koloni dan log latihan.
         </p>
-        <p className="muted">
-          Tip demo: gunakan <strong>admin@tiketku.com</strong> untuk membuka halaman Admin.
-        </p>
-        {notice && <div className="notice">{notice}</div>}
-        {error && <div className="error">{error}</div>}
 
-        <label>
-          Email
-          <input
-            type="email"
-            placeholder="nama@email.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-        </label>
+        <input
+          type="text"
+          placeholder="Username"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          autoComplete="username"
+          required
+        />
 
-        <label>
-          Password
-          <input
-            type="password"
-            placeholder="••••••"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
+        <input
+          type="password"
+          placeholder="Password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="current-password"
+          required
+        />
 
-        <button type="submit" className="btn-primary full">
-          Masuk & Lanjutkan
+        {(localError || errorMessage) && (
+          <p className="login-error">{localError || errorMessage}</p>
+        )}
+
+        <button type="submit" className="btn-primary" disabled={loading}>
+          {loading ? "Memeriksa..." : "Masuk"}
         </button>
       </form>
-    </section>
+    </div>
   );
 }
