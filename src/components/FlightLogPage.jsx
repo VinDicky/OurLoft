@@ -4,6 +4,30 @@ import "leaflet/dist/leaflet.css";
 
 const DEFAULT_LOFT_COORDS = [-7.7829, 110.3752];
 
+function normalizeCoords(raw) {
+  if (Array.isArray(raw) && raw.length >= 2) {
+    const lat = Number(raw[0]);
+    const lng = Number(raw[1]);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) return [lat, lng];
+  }
+  if (raw && typeof raw === "object") {
+    const lat = Number(raw.lat);
+    const lng = Number(raw.lng);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) return [lat, lng];
+  }
+  return null;
+}
+
+function readSavedHomeCoords() {
+  try {
+    const saved = localStorage.getItem("ourloft_home_coords");
+    if (!saved) return DEFAULT_LOFT_COORDS;
+    return normalizeCoords(JSON.parse(saved)) || DEFAULT_LOFT_COORDS;
+  } catch {
+    return DEFAULT_LOFT_COORDS;
+  }
+}
+
 function calculateDistanceKm(lat1, lon1, lat2, lon2) {
   const R = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
@@ -54,10 +78,7 @@ export default function FlightLogPage({
   const [newSessionName, setNewSessionName] = useState("");
   const [newSessionDir, setNewSessionDir] = useState("");
 
-  const [homeCoords, setHomeCoords] = useState(() => {
-    const saved = localStorage.getItem("ourloft_home_coords");
-    return saved ? JSON.parse(saved) : DEFAULT_LOFT_COORDS;
-  });
+  const [homeCoords, setHomeCoords] = useState(() => readSavedHomeCoords());
   const [isEditingHome, setIsEditingHome] = useState(false);
 
   const [releaseCoords, setReleaseCoords] = useState(null);
@@ -79,6 +100,8 @@ export default function FlightLogPage({
   const releaseMarkerRef = useRef(null);
   const lineRef = useRef(null);
   const birdDropdownRef = useRef(null);
+  const hasCenteredCloudCoordsRef = useRef(false);
+  const lastCoordsKeyRef = useRef(homeCoords.join(","));
 
   const activeSession = sessions.find((s) => s.id === activeSessionId);
 
@@ -96,8 +119,38 @@ export default function FlightLogPage({
   }, [isManualTime]);
 
   useEffect(() => {
-    localStorage.setItem("ourloft_home_coords", JSON.stringify(homeCoords));
+    try {
+      localStorage.setItem("ourloft_home_coords", JSON.stringify(homeCoords));
+    } catch {
+      // abaikan error kuota storage
+    }
   }, [homeCoords]);
+
+  useEffect(() => {
+    const syncFromStorage = () => {
+      const next = readSavedHomeCoords();
+      setHomeCoords((prev) =>
+        prev[0] === next[0] && prev[1] === next[1] ? prev : next
+      );
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") syncFromStorage();
+    };
+
+    window.addEventListener("storage", syncFromStorage);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    const poll = setInterval(syncFromStorage, 1500);
+    const stopPoll = setTimeout(() => clearInterval(poll), 12000);
+
+    return () => {
+      window.removeEventListener("storage", syncFromStorage);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      clearInterval(poll);
+      clearTimeout(stopPoll);
+    };
+  }, []);
 
   useEffect(() => {
     const handleOutsideClick = (e) => {
@@ -128,7 +181,8 @@ export default function FlightLogPage({
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
 
-    const map = L.map(mapContainerRef.current).setView(homeCoords, 10);
+    const initialCoords = readSavedHomeCoords();
+    const map = L.map(mapContainerRef.current).setView(initialCoords, 13);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap contributors",
     }).addTo(map);
@@ -144,6 +198,15 @@ export default function FlightLogPage({
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
+
+    const coordsKey = `${homeCoords[0]},${homeCoords[1]}`;
+    if (lastCoordsKeyRef.current !== coordsKey) {
+      lastCoordsKeyRef.current = coordsKey;
+      if (!hasCenteredCloudCoordsRef.current && !isEditingHome) {
+        map.setView(homeCoords, map.getZoom() || 13);
+        hasCenteredCloudCoordsRef.current = true;
+      }
+    }
 
     if (homeMarkerRef.current) map.removeLayer(homeMarkerRef.current);
     const homeIcon = L.divIcon({
@@ -166,6 +229,7 @@ export default function FlightLogPage({
     if (isEditingHome) {
       homeMarkerRef.current.on("dragend", (e) => {
         const { lat, lng } = e.target.getLatLng();
+        hasCenteredCloudCoordsRef.current = true;
         setHomeCoords([lat, lng]);
       });
     }
@@ -197,6 +261,7 @@ export default function FlightLogPage({
     map.on("click", (e) => {
       const { lat, lng } = e.latlng;
       if (isEditingHome) {
+        hasCenteredCloudCoordsRef.current = true;
         setHomeCoords([lat, lng]);
       } else {
         setReleaseCoords([lat, lng]);
@@ -620,7 +685,9 @@ export default function FlightLogPage({
               <strong>Burung:</strong>{" "}
               {log.birdsReleasedMeta?.length
                 ? log.birdsReleasedMeta
-                    .map((b) => (b.ring && b.ring !== "-" ? `${b.name} (${b.ring})` : b.name))
+                    .map((b) =>
+                      b.ring && b.ring !== "-" ? `${b.name} (${b.ring})` : b.name
+                    )
                     .join(", ")
                 : log.birdsReleased.join(", ") || "-"}
             </p>
